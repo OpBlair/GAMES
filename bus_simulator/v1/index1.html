@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heavy Bus — Side View (Flat Road)</title>
+<style>
+* { box-sizing:border-box }
+body {
+  margin:0; overflow:hidden; background:#101820;
+  color:white; font-family:Arial,sans-serif;
+}
+#hud {
+  position:absolute; top:12px; left:12px; z-index:2;
+  width:250px; padding:14px; border-radius:10px;
+  background:#101820ef; border:1px solid #52616b;
+}
+h2 {font-size:17px;margin:0 0 12px;color:#f5c542}
+.stat {display:flex;justify-content:space-between;margin:8px 0;font-size:13px}
+.value {font-weight:bold;color:#62d9ff}
+.bar {height:11px;background:#34434d;border-radius:6px;overflow:hidden;margin-bottom:2px}
+#airFill {height:100%;width:0%;background:#39d98a;transition:width .12s}
+#warning {color:#ff5757;font-weight:bold;min-height:18px;margin-top:10px;font-size:13px}
+#controls {
+  position:absolute;bottom:12px;left:12px;z-index:2;
+  background:#101820ef;padding:12px;border-radius:9px;
+  font-size:12px;line-height:1.65;border:1px solid #52616b;
+}
+#gear {
+  position:absolute;top:12px;right:12px;z-index:2;
+  background:#101820ef;padding:14px 18px;border-radius:9px;
+  text-align:center;border:1px solid #52616b;min-width:90px;
+}
+#gearValue {font-size:32px;color:#f5c542;font-weight:bold;line-height:1.1}
+#gearName {font-size:12px;color:#aaa;margin-top:2px}
+#engineStatus {font-size:12px;margin-top:8px;font-weight:bold}
+#message {
+  position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);
+  z-index:3;font-size:22px;font-weight:bold;color:#ff5555;
+  text-align:center;pointer-events:none;text-shadow:0 2px 10px #000;
+}
+#footer {
+  position:absolute;bottom:12px;right:12px;z-index:2;
+  background:#101820cf;padding:8px 12px;border-radius:8px;font-size:12px;
+}
+</style>
+</head>
+<body>
+<div id="hud">
+  <h2>BUS SYSTEMS</h2>
+  <div class="stat"><span>Air pressure</span><span id="airText" class="value">0.0 bar</span></div>
+  <div class="bar"><div id="airFill"></div></div>
+  <div class="stat"><span>Engine RPM</span><span id="rpm" class="value">0</span></div>
+  <div class="stat"><span>Speed</span><span id="speed" class="value">0 km/h</span></div>
+  <div class="stat"><span>Engine</span><span id="engineText" class="value">OFF</span></div>
+  <div class="stat"><span>Clutch</span><span id="clutch" class="value">ENGAGED</span></div>
+  <div class="stat"><span>Brake</span><span id="brake" class="value">OFF</span></div>
+  <div id="warning">ENGINE OFF — PRESS I</div>
+</div>
+
+<div id="gear">
+  <div style="font-size:11px;color:#aaa">GEAR</div>
+  <div id="gearValue">N</div>
+  <div id="gearName">NEUTRAL</div>
+  <div id="engineStatus" style="color:#ff5757">ENGINE OFF</div>
+</div>
+
+<div id="message"></div>
+
+<div id="controls">
+  <b>CONTROLS</b><br>
+  <b>I</b> — Start / Stop engine<br>
+  <b>W</b> — Throttle<br>
+  <b>S</b> — Brake<br>
+  <b>Space</b> — Clutch<br>
+  <b>F</b> — Forward &nbsp; <b>R</b> — Reverse &nbsp; <b>N</b> — Neutral<br>
+  <b>T</b> — Reset
+</div>
+
+<div id="footer">HEAVY BUS · FLAT ROAD PROTOTYPE</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+// --------------------------------------------------
+// SCENE
+// --------------------------------------------------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7a9bb0);
+scene.fog = new THREE.Fog(0x7a9bb0, 50, 140);
+
+const viewH = 16;
+const camera = new THREE.OrthographicCamera(
+  -viewH * (innerWidth/innerHeight), viewH * (innerWidth/innerHeight),
+  viewH, -viewH, 0.1, 200
+);
+camera.position.set(0, 5, 40);
+camera.lookAt(0, 3, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e6, 1.1);
+sun.position.set(-15, 25, 20);
+scene.add(sun);
+
+// --------------------------------------------------
+// FLAT WORLD
+// --------------------------------------------------
+// Ground
+const ground = new THREE.Mesh(
+  new THREE.BoxGeometry(400, 40, 1),
+  new THREE.MeshStandardMaterial({ color: 0x4a6b38 })
+);
+ground.position.set(0, -20.5, -2);
+scene.add(ground);
+
+// Road
+const road = new THREE.Mesh(
+  new THREE.BoxGeometry(400, 0.3, 9),
+  new THREE.MeshStandardMaterial({ color: 0x55524a })
+);
+road.position.set(0, 0, 0);
+scene.add(road);
+
+// Road edges
+[-4.3, 4.3].forEach(z => {
+  const edge = new THREE.Mesh(
+    new THREE.BoxGeometry(400, 0.12, 0.35),
+    new THREE.MeshStandardMaterial({ color: 0xc9b78b })
+  );
+  edge.position.set(0, 0.22, z);
+  scene.add(edge);
+});
+
+// Centre dashes
+for (let x = -180; x < 200; x += 12) {
+  const dash = new THREE.Mesh(
+    new THREE.BoxGeometry(5, 0.06, 0.2),
+    new THREE.MeshBasicMaterial({ color: 0xe8dfc0 })
+  );
+  dash.position.set(x, 0.2, 0);
+  scene.add(dash);
+}
+
+// Bushes
+for (let i = 0; i < 50; i++) {
+  const x = -180 + i * 7.5;
+  const z = (i % 2 === 0) ? -6.2 : 6.2;
+  const bush = new THREE.Mesh(
+    new THREE.CircleGeometry(0.9 + Math.random()*0.5, 10),
+    new THREE.MeshBasicMaterial({ color: 0x2d4528 })
+  );
+  bush.position.set(x, 0.9, z);
+  scene.add(bush);
+}
+
+// Distant hills
+for (let i = 0; i < 10; i++) {
+  const hill = new THREE.Mesh(
+    new THREE.CircleGeometry(14 + Math.random()*10, 14),
+    new THREE.MeshBasicMaterial({ color: 0x3a5a35 })
+  );
+  hill.position.set(-80 + i * 30, -4 + Math.random()*4, -15);
+  scene.add(hill);
+}
+
+// --------------------------------------------------
+// BUS (side profile)
+// --------------------------------------------------
+const bus = new THREE.Group();
+scene.add(bus);
+
+// Body
+const body = new THREE.Mesh(
+  new THREE.BoxGeometry(9.0, 2.5, 2.5),
+  new THREE.MeshStandardMaterial({ color: 0xd0d5da })
+);
+body.position.set(3.5, 1.95, 0);
+bus.add(body);
+
+// Roof
+const roof = new THREE.Mesh(
+  new THREE.BoxGeometry(8.6, 0.2, 2.4),
+  new THREE.MeshStandardMaterial({ color: 0xb8c0c8 })
+);
+roof.position.set(3.4, 3.25, 0);
+bus.add(roof);
+
+// Cabin
+const cabin = new THREE.Mesh(
+  new THREE.BoxGeometry(2.3, 2.3, 2.45),
+  new THREE.MeshStandardMaterial({ color: 0x2a7a92 })
+);
+cabin.position.set(7.9, 2.05, 0);
+bus.add(cabin);
+
+// Windscreen
+const windscreen = new THREE.Mesh(
+  new THREE.BoxGeometry(0.12, 1.5, 2.2),
+  new THREE.MeshStandardMaterial({ color: 0x142e39, transparent:true, opacity:0.85 })
+);
+windscreen.position.set(9.05, 2.3, 0);
+bus.add(windscreen);
+
+// Side windows
+for (let i = 0; i < 4; i++) {
+  const win = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 1.0, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0x1a3340 })
+  );
+  win.position.set(1.1 + i*1.85, 2.5, 1.28);
+  bus.add(win);
+  const win2 = win.clone();
+  win2.position.z = -1.28;
+  bus.add(win2);
+}
+
+// Bumpers
+const frontBumper = new THREE.Mesh(
+  new THREE.BoxGeometry(0.3, 0.5, 2.6),
+  new THREE.MeshStandardMaterial({ color: 0x2a3038 })
+);
+frontBumper.position.set(9.3, 0.65, 0);
+bus.add(frontBumper);
+
+const rearBumper = new THREE.Mesh(
+  new THREE.BoxGeometry(0.25, 0.45, 2.6),
+  new THREE.MeshStandardMaterial({ color: 0x2a3038 })
+);
+rearBumper.position.set(-0.95, 0.6, 0);
+bus.add(rearBumper);
+
+// Wheels
+function makeWheel(x, z) {
+  const g = new THREE.Group();
+  const tyre = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.7, 0.7, 0.42, 16),
+    new THREE.MeshStandardMaterial({ color: 0x151719 })
+  );
+  tyre.rotation.z = Math.PI/2;
+  tyre.rotation.y = Math.PI/2;
+  g.add(tyre);
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3, 0.3, 0.45, 10),
+    new THREE.MeshStandardMaterial({ color: 0x888888 })
+  );
+  hub.rotation.z = Math.PI/2;
+  hub.rotation.y = Math.PI/2;
+  g.add(hub);
+  g.position.set(x, 0.7, z);
+  return g;
+}
+
+const wheels = [];
+for (const z of [-1.1, 1.1]) {
+  wheels.push(makeWheel(0.4, z));   // rear outer
+  wheels.push(makeWheel(1.5, z));   // rear inner
+  wheels.push(makeWheel(7.5, z));   // front
+}
+wheels.forEach(w => bus.add(w));
+
+// Lights
+for (const z of [-0.85, 0.85]) {
+  const tail = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.3, 0.35),
+    new THREE.MeshBasicMaterial({ color: 0xff2222 })
+  );
+  tail.position.set(-1.08, 1.35, z);
+  bus.add(tail);
+
+  const head = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.3, 0.35),
+    new THREE.MeshBasicMaterial({ color: 0xfff0c0 })
+  );
+  head.position.set(9.35, 1.1, z);
+  bus.add(head);
+}
+
+// --------------------------------------------------
+// STATE
+// --------------------------------------------------
+const state = {
+  x: 0,
+  velocity: 0,       // m/s  (+ = forward / right)
+  air: 0,
+  rpm: 0,
+  gear: 0,           // 1 forward, 0 neutral, -1 reverse
+  clutch: false,
+  brake: false,
+  throttle: 0,
+  engineOn: false,
+  wasClutch: false
+};
+
+const keys = {};
+let prevBrake = false;
+
+const IDLE = 650;
+const MAX_RPM = 2200;
+const MAX_AIR = 8.0;
+const LOW_AIR = 4.5;
+const LOCK_AIR = 3.0;
+
+// --------------------------------------------------
+// INPUT
+// --------------------------------------------------
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.repeat) return;
+
+  if (e.code === 'KeyI') {
+    state.engineOn = !state.engineOn;
+    if (!state.engineOn) state.rpm = 0;
+    else state.rpm = IDLE;
+  }
+  if (e.code === 'KeyF') state.gear = 1;
+  if (e.code === 'KeyR') state.gear = -1;
+  if (e.code === 'KeyN') state.gear = 0;
+  if (e.code === 'KeyT') reset();
+});
+
+addEventListener('keyup', e => {
+  keys[e.code] = false;
+});
+
+function reset() {
+  state.x = 0;
+  state.velocity = 0;
+  state.air = 0;
+  state.rpm = 0;
+  state.gear = 0;
+  state.clutch = false;
+  state.brake = false;
+  state.throttle = 0;
+  state.engineOn = false;
+  prevBrake = false;
+}
+
+// --------------------------------------------------
+// PHYSICS — simple & reliable
+// --------------------------------------------------
+function updatePhysics(dt) {
+  // Inputs
+  state.throttle = keys['KeyW'] ? 1 : 0;
+  state.brake    = !!keys['KeyS'];
+  state.clutch   = !!keys['Space'];
+
+  // ----- Engine RPM -----
+  if (!state.engineOn) {
+    state.rpm = Math.max(0, state.rpm - 2000 * dt);
+  } else {
+    if (state.gear === 0 || state.clutch) {
+      // free-rev
+      const target = IDLE + state.throttle * 1450;
+      state.rpm += (target - state.rpm) * dt * 5;
+    } else {
+      // coupled
+      const wheelRpm = Math.abs(state.velocity) * 90;
+      const target = Math.max(IDLE, Math.min(MAX_RPM, wheelRpm + state.throttle * 900));
+      state.rpm += (target - state.rpm) * dt * 6;
+    }
+    state.rpm = THREE.MathUtils.clamp(state.rpm, IDLE * 0.85, MAX_RPM);
+  }
+
+  // ----- Air compressor -----
+  if (state.engineOn && state.rpm > 400) {
+    const rate = 0.22 + state.throttle * 0.55;   // bar/s
+    state.air = Math.min(MAX_AIR, state.air + rate * dt * 0.45);
+  }
+
+  // clutch air use
+  if (state.clutch && !state.wasClutch) state.air = Math.max(0, state.air - 0.12);
+  state.wasClutch = state.clutch;
+
+  // brake air use
+  if (state.brake && !prevBrake) state.air = Math.max(0, state.air - 0.2);
+  if (state.brake) state.air = Math.max(0, state.air - 0.035 * dt);
+  prevBrake = state.brake;
+
+  // ----- Forces -----
+  let accel = 0;
+
+  // Rolling resistance
+  if (Math.abs(state.velocity) > 0.05) {
+    accel -= Math.sign(state.velocity) * 0.35;
+  }
+
+  // Drive torque (only when engine on, gear selected, clutch released)
+  // IMPORTANT: we temporarily allow drive even with low air so the bus
+  // can actually move while the tank fills. Spring lock only when critically low.
+  const canDrive = state.engineOn && state.gear !== 0 && !state.clutch;
+
+  if (canDrive && state.throttle > 0) {
+    // simple power curve
+    const power = 5.5 + (state.rpm - IDLE) * 0.0025;
+    const drive = state.throttle * power;
+
+    if (state.gear === 1)  accel += drive;   // forward
+    if (state.gear === -1) accel -= drive;   // reverse
+  }
+
+  // Engine braking when in gear (no throttle)
+  if (canDrive && state.throttle === 0 && Math.abs(state.velocity) > 0.1) {
+    accel += Math.sign(-state.velocity) * 1.4;
+  }
+
+  // Service brake
+  if (state.brake && state.air > LOCK_AIR) {
+    const brakeForce = 9.0 * (state.air / MAX_AIR);
+    if (Math.abs(state.velocity) > 0.05) {
+      accel += Math.sign(-state.velocity) * brakeForce;
+    } else {
+      state.velocity = 0;
+      accel = 0;
+    }
+  }
+
+  // Spring / maxi brakes only when air is critically low
+  if (state.air <= LOCK_AIR && state.air > 0) {
+    // mild drag, not full lock, so you can still creep while building air
+    accel -= Math.sign(state.velocity || 1) * 1.5;
+  }
+  if (state.air <= 0.5) {
+    // almost empty → hard lock
+    state.velocity *= Math.max(0, 1 - 10 * dt);
+    if (Math.abs(state.velocity) < 0.05) state.velocity = 0;
+    accel = 0;
+  }
+
+  // Integrate
+  state.velocity += accel * dt;
+  state.velocity = THREE.MathUtils.clamp(state.velocity, -14, 16);
+
+  // stop tiny drift
+  if (Math.abs(state.velocity) < 0.04 && state.throttle === 0 && !state.brake) {
+    state.velocity = 0;
+  }
+
+  state.x += state.velocity * dt;
+}
+
+// --------------------------------------------------
+// HUD + RENDER
+// --------------------------------------------------
+const airText   = document.getElementById('airText');
+const airFill   = document.getElementById('airFill');
+const rpmText   = document.getElementById('rpm');
+const speedText = document.getElementById('speed');
+const engineText= document.getElementById('engineText');
+const clutchText= document.getElementById('clutch');
+const brakeText = document.getElementById('brake');
+const warning   = document.getElementById('warning');
+const gearValue = document.getElementById('gearValue');
+const gearName  = document.getElementById('gearName');
+const engineStatus = document.getElementById('engineStatus');
+const message   = document.getElementById('message');
+
+function updateHUD() {
+  airText.textContent = state.air.toFixed(1) + ' bar';
+  airFill.style.width = (state.air / MAX_AIR * 100) + '%';
+  airFill.style.background =
+    state.air < LOCK_AIR ? '#ff3333' :
+    state.air < LOW_AIR  ? '#ffc542' : '#39d98a';
+
+  rpmText.textContent = Math.round(state.rpm);
+  speedText.textContent = (Math.abs(state.velocity) * 3.6).toFixed(1) + ' km/h';
+
+  engineText.textContent = state.engineOn ? 'RUNNING' : 'OFF';
+  engineText.style.color = state.engineOn ? '#39d98a' : '#ff5757';
+
+  clutchText.textContent = state.clutch ? 'PRESSED' : 'ENGAGED';
+  brakeText.textContent  = state.brake  ? 'ON' : 'OFF';
+
+  if (state.gear === 1) {
+    gearValue.textContent = '1';
+    gearName.textContent = 'FORWARD';
+  } else if (state.gear === -1) {
+    gearValue.textContent = 'R';
+    gearName.textContent = 'REVERSE';
+  } else {
+    gearValue.textContent = 'N';
+    gearName.textContent = 'NEUTRAL';
+  }
+
+  engineStatus.textContent = state.engineOn ? 'ENGINE ON' : 'ENGINE OFF';
+  engineStatus.style.color = state.engineOn ? '#39d98a' : '#ff5757';
+
+  if (!state.engineOn) {
+    warning.textContent = 'ENGINE OFF — PRESS I TO START';
+    warning.style.color = '#ffaa44';
+  } else if (state.air <= 0.5) {
+    warning.textContent = 'NO AIR — BRAKES LOCKED';
+    warning.style.color = '#ff3434';
+  } else if (state.air < LOW_AIR) {
+    warning.textContent = 'LOW AIR — BUILDING PRESSURE';
+    warning.style.color = '#ff8844';
+  } else {
+    warning.textContent = 'SYSTEM NORMAL';
+    warning.style.color = '#39d98a';
+  }
+
+  message.textContent = '';
+}
+
+function renderBus() {
+  bus.position.set(state.x, 0, 0);
+
+  // wheel spin — forward (positive velocity) rolls top of wheel to the right
+  const spin = state.velocity * 2.2;
+  for (const w of wheels) w.rotation.z += spin * 0.018;
+
+  // camera follow
+  camera.position.x = state.x - 1;
+  camera.position.y = 5.5;
+  camera.lookAt(state.x + 5, 2.5, 0);
+}
+
+// --------------------------------------------------
+// LOOP
+// --------------------------------------------------
+let last = performance.now();
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+
+  updatePhysics(dt);
+  renderBus();
+  updateHUD();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+addEventListener('resize', () => {
+  const a = innerWidth / innerHeight;
+  camera.left   = -viewH * a;
+  camera.right  =  viewH * a;
+  camera.top    =  viewH;
+  camera.bottom = -viewH;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
