@@ -1,0 +1,4 @@
+snake_rl/setup.md
+__pycache__
+.venv
+.pytest_cache
